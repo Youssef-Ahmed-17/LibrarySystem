@@ -1,0 +1,21 @@
+spring:
+  application:
+    name: loan-service
+  datasource:
+    url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5433}/loan_db
+    username: library
+    password: library123
+  jpa:
+    hibernate:
+      ddl-auto: update
+server:
+  port: 8081
+jwt:
+  secret: ${JWT_SECRET:LibrarySystemSecretKeyForJwtTokens2026}
+
+eureka:
+  client:
+    service-url:
+      defaultZone: ${EUREKA_URL:http://localhost:8761/eureka/}
+  instance:
+    prefer-ip-address: true
