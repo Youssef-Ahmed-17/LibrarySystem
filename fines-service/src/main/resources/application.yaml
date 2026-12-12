@@ -1,0 +1,21 @@
+spring:
+  application:
+    name: fine-service
+  datasource:
+    url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5433}/fine_db
+    username: library
+    password: library123
+  jpa:
+    hibernate:
+      ddl-auto: update
+server:
+  port: 8084
+jwt:
+  secret: ${JWT_SECRET:LibrarySystemSecretKeyForJwtTokens2026}
+
+eureka:
+  client:
+    service-url:
+      defaultZone: ${EUREKA_URL:http://localhost:8761/eureka/}
+  instance:
+    prefer-ip-address: true
