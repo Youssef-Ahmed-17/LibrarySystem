@@ -12,7 +12,8 @@
         main{max-width:960px;margin:24px auto;padding:0 16px}
         .panel{background:var(--card);border:1px solid #d3ddd8;border-radius:8px;padding:20px;margin-bottom:16px}
         .auth{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px}
-        input{width:100%;padding:10px;margin:5px 0;border:1px solid #bccac3;border-radius:5px;font:inherit}
+        label{display:block;margin-top:8px}button:disabled{opacity:.4;cursor:default}
+input{width:100%;padding:10px;margin:5px 0;border:1px solid #bccac3;border-radius:5px;font:inherit}
         .row{display:flex;gap:8px;flex-wrap:wrap}.row input{flex:1;min-width:130px}
         button{background:var(--cloth);color:#fff;border:0;border-radius:5px;padding:9px 16px;font:inherit;cursor:pointer}
         button.quiet{background:none;color:var(--cloth);border:1px solid var(--cloth)}
@@ -52,7 +53,7 @@
 </main>
 <div id="msg" role="status" hidden></div>
 <script>
-    let token = '', user = null, tab = 'Books', timer;
+    let token = '', user = null, tab = 'Books', filter = '', list = [], timer;
     const $ = id => document.getElementById(id);
     const staff = () => user.role !== 'MEMBER';
     const esc = v => String(v ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
@@ -68,6 +69,7 @@
         const res = await fetch(url, {method, headers, body: body && JSON.stringify(body)});
         const out = await res.json().catch(() => null);
         if (!res.ok) {
+    if (res.status === 401 && token) setTimeout(logout, 2000);   // session expired
             const details = Object.entries(out?.errors || {}).map(e => e.join(': ')).join(', ');
             const text = details || out?.message || 'Request failed (' + res.status + '). Try again in a minute.';
             say(text, true); throw new Error(text);
@@ -95,47 +97,101 @@
         : '<p>Nothing here yet.</p>';
 
     async function show(name) {
-        tab = name;
-        const names = staff() ? ['Books', 'Loans', 'Fines', 'Members'] : ['Books', 'Loans', 'Fines'];
+        if (tab !== name) filter = '';
+  tab = name;
+        const names = staff() ? ['Books', 'Loans', 'Fines', 'Members'] : ['Books', 'Loans', 'Fines', 'My profile'];
         $('tabs').innerHTML = names.map(n => btn(n, `show('${n}')`, n === tab ? '' : 'quiet')).join('');
         let html = `<h2>${name}</h2>`;
         if (name === 'Books') {
             const books = await api('GET', '/api/books');
-            if (staff()) html += `<form class="row" onsubmit="addBook(event)">
+            list = books;
+    if (staff()) html += `<form id="editor" class="row" onsubmit="saveBook(event)">
       <input name="title" placeholder="Title" required><input name="author" placeholder="Author" required>
       <input name="isbn" placeholder="ISBN" required><input name="category" placeholder="Category" required>
       <input name="totalCopies" type="number" min="1" placeholder="Copies" required><input name="publishedYear" type="number" min="1000" placeholder="Year" required>
-      <button>Add book</button></form><p>To lend a book, enter the member number: <input id="borrower" type="number" min="1" placeholder="Member number"></p>`;
+      <button>Add book</button><button type="button" class="quiet" onclick="show(tab)">Clear</button></form><p>To lend a book, enter the member number: <input id="borrower" type="number" min="1" placeholder="Member number"></p>`;
             html += table(['Title', 'Author', 'Category', 'Available', ''], books.map(b => [esc(b.title), esc(b.author), esc(b.category),
                 `${b.availableCopies} of ${b.totalCopies}`,
-                btn('Borrow', `borrow(${b.id})`) + (staff() ? ' ' + btn('Remove', `act('DELETE','/api/books/${b.id}','Book removed')`, 'danger') : '')]));
+                `<button onclick="borrow(${b.id})" ${b.availableCopies ? '' : 'disabled'}>Borrow</button>` + (staff() ? ' ' + btn('Edit', `edit(${b.id}, 'Save book')`, 'quiet') + ' ' + btn('Remove', `act('DELETE','/api/books/${b.id}','Book removed')`, 'danger') : '')]));
         }
-        if (name === 'Loans') {
-            const loans = await api('GET', staff() ? '/api/loans' : '/api/loans/member/' + user.memberId);
-            html += table(['Loan', 'Member', 'Book', 'Due', 'Status', ''], loans.map(l => [l.id, l.memberId, l.bookId, l.dueDate, l.status,
-                staff() && l.status !== 'RETURNED' ? btn('Return', `act('PATCH','/api/loans/${l.id}/return','Book returned')`) : '']));
-        }
-        if (name === 'Fines') {
-            const fines = await api('GET', staff() ? '/api/fines' : '/api/fines/member/' + user.memberId);
-            html += table(['Fine', 'Member', 'Loan', 'Amount', 'Paid', ''], fines.map(f => [f.id, f.memberId, f.loanId, f.amount, f.paid ? 'Yes' : 'No',
-                staff() && !f.paid ? btn('Mark as paid', `act('PATCH','/api/fines/${f.id}/pay','Fine paid')`) : '']));
-        }
-        if (name === 'Members') {
+        if (name === 'Loans' || name === 'Fines') {
+    const base = name === 'Loans' ? '/api/loans' : '/api/fines';
+    const rows = await api('GET', !staff() ? base + '/member/' + user.memberId : base + filter);
+    const books = await api('GET', '/api/books');
+    const members = staff() ? await api('GET', '/api/members') : [];
+    const title = id => esc(books.find(b => b.id === id)?.title ?? 'Book #' + id);
+    const who = id => { const m = members.find(x => x.id === id); return m ? esc(m.firstName + ' ' + m.lastName) + ' (#' + id + ')' : '#' + id; };
+    if (staff()) html += `<form class="row" onsubmit="search(event)"><input name="member" type="number" min="1" placeholder="Member number">
+      ${name === 'Loans' ? '<input name="book" type="number" min="1" placeholder="or book number">' : ''}
+      <button>Search</button><button type="button" class="quiet" onclick="filter='';show(tab)">Show all</button></form>`;
+    if (name === 'Loans') {
+      html += table(['Loan', 'Member', 'Book', 'Borrowed', 'Due', 'Returned', 'Status', ''], rows.map(l => [l.id, who(l.memberId), title(l.bookId),
+        l.borrowDate, l.dueDate, l.returnDate || '-', l.status,
+        staff() && l.status !== 'RETURNED' ? btn('Return', `act('PATCH','/api/loans/${l.id}/return','Book returned')`) : '']));
+    } else {
+      if (staff()) html += `<h3>Add a fine</h3><form class="row" onsubmit="addFine(event)"><input name="loanId" type="number" min="1" placeholder="Loan number" required>
+        <input name="memberId" type="number" min="1" placeholder="Member number" required><input name="overdueDays" type="number" min="1" placeholder="Late days" required><button>Add fine</button></form>`;
+      html += table(['Fine', 'Member', 'Loan', 'Amount', 'Date', 'Paid', ''], rows.map(f => [f.id, who(f.memberId), f.loanId, f.amount, f.issuedDate, f.paid ? 'Yes' : 'No',
+        staff() && !f.paid ? btn('Mark as paid', `act('PATCH','/api/fines/${f.id}/pay','Fine paid')`) : '']));
+    }
+  }
+  if (name === 'Members') {
             const members = await api('GET', '/api/members');
-            html += table(['Number', 'Name', 'Email', 'Role', 'Active', ''], members.map(m => [m.id, esc(m.firstName + ' ' + m.lastName), esc(m.email), m.role, m.active ? 'Yes' : 'No',
-                user.role === 'ADMIN' && m.active && m.role === 'MEMBER' ? btn('Deactivate', `act('DELETE','/api/members/${m.id}','Member deactivated')`, 'danger') : '']));
+            list = members;
+    html += `<form id="editor" class="row" onsubmit="saveMember(event)" hidden>
+      <input name="firstName" placeholder="First name" required><input name="lastName" placeholder="Last name" required>
+      <input name="phone" placeholder="Phone" pattern="[0-9]{11}" required><input name="address" placeholder="Address">
+      <button>Save member</button><button type="button" class="quiet" onclick="show(tab)">Cancel</button></form>`;
+    html += table(['Number', 'Name', 'Email', 'Role', 'Active', ''], members.map(m => [m.id, esc(m.firstName + ' ' + m.lastName), esc(m.email), m.role, m.active ? 'Yes' : 'No',
+                btn('Edit', `edit(${m.id}, 'Save member')`, 'quiet') + ' ' + (user.role === 'ADMIN' && m.active && m.role === 'MEMBER' ? btn('Deactivate', `act('DELETE','/api/members/${m.id}','Member deactivated')`, 'danger') : '')]));
         }
-        $('view').innerHTML = html;
+        if (name === 'My profile') {
+    const m = await api('GET', '/api/members/me');
+    html += `<form onsubmit="saveProfile(event)"><p>${esc(m.email)}</p>
+      <label>First name<input name="firstName" value="${esc(m.firstName)}" required></label>
+      <label>Last name<input name="lastName" value="${esc(m.lastName)}" required></label>
+      <label>Phone<input name="phone" value="${esc(m.phone)}" pattern="[0-9]{11}" required></label>
+      <label>Address<input name="address" value="${esc(m.address)}"></label>
+      <button>Save changes</button></form>`;
+  }
+  $('view').innerHTML = html;
     }
     async function act(method, url, done, body) {
         await api(method, url, body);
         say(done); show(tab);
     }
-    function addBook(e) {
-        e.preventDefault();
-        act('POST', '/api/books', 'Book added', data(e.target));
-    }
-    function borrow(bookId) {
+    function saveProfile(e) {
+  e.preventDefault();
+  act('PUT', '/api/members/me', 'Profile saved', data(e.target));
+}
+// fills the form with the chosen row, so it can be changed
+function edit(id, label) {
+  const form = $('editor'), item = list.find(x => x.id === id);
+  form.hidden = false; form.dataset.id = id;
+  for (const input of form.querySelectorAll('input')) input.value = item[input.name] ?? '';
+  form.querySelector('button').textContent = label;
+  form.scrollIntoView();
+}
+function saveBook(e) {
+  e.preventDefault();
+  const id = e.target.dataset.id;
+  act(id ? 'PUT' : 'POST', '/api/books' + (id ? '/' + id : ''), 'Book saved', data(e.target));
+}
+function saveMember(e) {
+  e.preventDefault();
+  act('PUT', '/api/members/' + e.target.dataset.id, 'Member saved', data(e.target));
+}
+function addFine(e) {
+  e.preventDefault();
+  act('POST', '/api/fines', 'Fine added', data(e.target));
+}
+function search(e) {
+  e.preventDefault();
+  const q = data(e.target);
+  filter = q.member ? '/member/' + q.member : q.book ? '/book/' + q.book : '';
+  show(tab);
+}
+function borrow(bookId) {
         const memberId = staff() ? Number($('borrower').value) : user.memberId;
         if (!memberId) return say('Enter the member number first.', true);
         act('POST', '/api/loans', 'Book borrowed', {memberId, bookId});
