@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Library</title>
+    <style>
+        :root{--cloth:#1f4d46;--paper:#eef2ef;--card:#fff;--ink:#17231f;--brass:#b8862b;--red:#a3342c}
+        *{box-sizing:border-box}
+        body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.5 "Segoe UI",sans-serif}
+        header{background:var(--cloth);color:#fff;padding:18px max(16px,calc((100% - 960px)/2));display:flex;justify-content:space-between;align-items:center;border-bottom:5px solid var(--brass)}
+        h1,h2{font-family:Georgia,serif;margin:0}
+        main{max-width:960px;margin:24px auto;padding:0 16px}
+        .panel{background:var(--card);border:1px solid #d3ddd8;border-radius:8px;padding:20px;margin-bottom:16px}
+        .auth{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px}
+        input{width:100%;padding:10px;margin:5px 0;border:1px solid #bccac3;border-radius:5px;font:inherit}
+        .row{display:flex;gap:8px;flex-wrap:wrap}.row input{flex:1;min-width:130px}
+        button{background:var(--cloth);color:#fff;border:0;border-radius:5px;padding:9px 16px;font:inherit;cursor:pointer}
+        button.quiet{background:none;color:var(--cloth);border:1px solid var(--cloth)}
+        button.danger{background:var(--red)}
+        button:focus-visible,input:focus-visible{outline:3px solid var(--brass)}
+        header button{border:1px solid #fff}
+        nav{display:flex;gap:6px;margin-bottom:16px;flex-wrap:wrap}
+        .scroll{overflow-x:auto}
+        table{width:100%;border-collapse:collapse;margin-top:8px}
+        th,td{text-align:left;padding:10px;border-bottom:1px solid #e2e9e5}
+        #msg{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:var(--cloth);color:#fff;padding:10px 18px;border-radius:6px;max-width:90%}
+        #msg.bad{background:var(--red)}
+        [hidden]{display:none!important}
+    </style>
+</head>
+<body>
+<header><h1>City Library</h1><div id="who" hidden><span id="name"></span> <button onclick="logout()">Log out</button></div></header>
+<main>
+    <div id="auth" class="auth">
+        <form class="panel" onsubmit="login(event)">
+            <h2>Log in</h2>
+            <input name="email" type="email" placeholder="Email" required>
+            <input name="password" type="password" placeholder="Password" required>
+            <button>Log in</button>
+        </form>
+        <form class="panel" onsubmit="register(event)">
+            <h2>New member</h2>
+            <div class="row"><input name="firstName" placeholder="First name" required><input name="lastName" placeholder="Last name" required></div>
+            <input name="email" type="email" placeholder="Email" required>
+            <input name="phone" placeholder="Phone (11 digits)" pattern="[0-9]{11}" required>
+            <input name="address" placeholder="Address">
+            <input name="password" type="password" placeholder="Password (8 characters or more)" minlength="8" required>
+            <button>Create account</button>
+        </form>
+    </div>
+    <div id="app" hidden><nav id="tabs"></nav><section id="view" class="panel"></section></div>
+</main>
+<div id="msg" role="status" hidden></div>
+<script>
+    let token = '', user = null, tab = 'Books', timer;
+    const $ = id => document.getElementById(id);
+    const staff = () => user.role !== 'MEMBER';
+    const esc = v => String(v ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+    const data = form => Object.fromEntries(new FormData(form));
+
+    function say(text, bad) {
+        $('msg').textContent = text; $('msg').className = bad ? 'bad' : ''; $('msg').hidden = false;
+        clearTimeout(timer); timer = setTimeout(() => $('msg').hidden = true, 4000);
+    }
+    async function api(method, url, body) {
+        const headers = {'Content-Type': 'application/json'};
+        if (token) headers.Authorization = 'Bearer ' + token;
+        const res = await fetch(url, {method, headers, body: body && JSON.stringify(body)});
+        const out = await res.json().catch(() => null);
+        if (!res.ok) {
+            const details = Object.entries(out?.errors || {}).map(e => e.join(': ')).join(', ');
+            const text = details || out?.message || 'Request failed (' + res.status + '). Try again in a minute.';
+            say(text, true); throw new Error(text);
+        }
+        return out;
+    }
+    async function login(e) {
+        e.preventDefault();
+        const res = await api('POST', '/api/auth/login', data(e.target));
+        token = res.token; user = res; tab = 'Books';
+        $('auth').hidden = true; $('app').hidden = false; $('who').hidden = false;
+        $('name').textContent = res.role + ' #' + res.memberId;
+        show(tab);
+    }
+    async function register(e) {
+        e.preventDefault();
+        await api('POST', '/api/auth/register', data(e.target));
+        e.target.reset(); say('Account created. You can log in now.');
+    }
+    function logout() { location.reload(); }
+
+    const btn = (label, call, cls = '') => `<button class="${cls}" onclick="${call}">${label}</button>`;
+    const table = (heads, rows) => rows.length
+        ? `<div class="scroll"><table><tr>${heads.map(h => `<th>${h}</th>`).join('')}</tr>${rows.map(r => `<tr>${r.map(c => `<td>${c}</td>`).join('')}</tr>`).join('')}</table></div>`
+        : '<p>Nothing here yet.</p>';
+
+    async function show(name) {
+        tab = name;
+        const names = staff() ? ['Books', 'Loans', 'Fines', 'Members'] : ['Books', 'Loans', 'Fines'];
+        $('tabs').innerHTML = names.map(n => btn(n, `show('${n}')`, n === tab ? '' : 'quiet')).join('');
+        let html = `<h2>${name}</h2>`;
+        if (name === 'Books') {
+            const books = await api('GET', '/api/books');
+            if (staff()) html += `<form class="row" onsubmit="addBook(event)">
+      <input name="title" placeholder="Title" required><input name="author" placeholder="Author" required>
+      <input name="isbn" placeholder="ISBN" required><input name="category" placeholder="Category" required>
+      <input name="totalCopies" type="number" min="1" placeholder="Copies" required><input name="publishedYear" type="number" min="1000" placeholder="Year" required>
+      <button>Add book</button></form><p>To lend a book, enter the member number: <input id="borrower" type="number" min="1" placeholder="Member number"></p>`;
+            html += table(['Title', 'Author', 'Category', 'Available', ''], books.map(b => [esc(b.title), esc(b.author), esc(b.category),
+                `${b.availableCopies} of ${b.totalCopies}`,
+                btn('Borrow', `borrow(${b.id})`) + (staff() ? ' ' + btn('Remove', `act('DELETE','/api/books/${b.id}','Book removed')`, 'danger') : '')]));
+        }
+        if (name === 'Loans') {
+            const loans = await api('GET', staff() ? '/api/loans' : '/api/loans/member/' + user.memberId);
+            html += table(['Loan', 'Member', 'Book', 'Due', 'Status', ''], loans.map(l => [l.id, l.memberId, l.bookId, l.dueDate, l.status,
+                staff() && l.status !== 'RETURNED' ? btn('Return', `act('PATCH','/api/loans/${l.id}/return','Book returned')`) : '']));
+        }
+        if (name === 'Fines') {
+            const fines = await api('GET', staff() ? '/api/fines' : '/api/fines/member/' + user.memberId);
+            html += table(['Fine', 'Member', 'Loan', 'Amount', 'Paid', ''], fines.map(f => [f.id, f.memberId, f.loanId, f.amount, f.paid ? 'Yes' : 'No',
+                staff() && !f.paid ? btn('Mark as paid', `act('PATCH','/api/fines/${f.id}/pay','Fine paid')`) : '']));
+        }
+        if (name === 'Members') {
+            const members = await api('GET', '/api/members');
+            html += table(['Number', 'Name', 'Email', 'Role', 'Active', ''], members.map(m => [m.id, esc(m.firstName + ' ' + m.lastName), esc(m.email), m.role, m.active ? 'Yes' : 'No',
+                user.role === 'ADMIN' && m.active && m.role === 'MEMBER' ? btn('Deactivate', `act('DELETE','/api/members/${m.id}','Member deactivated')`, 'danger') : '']));
+        }
+        $('view').innerHTML = html;
+    }
+    async function act(method, url, done, body) {
+        await api(method, url, body);
+        say(done); show(tab);
+    }
+    function addBook(e) {
+        e.preventDefault();
+        act('POST', '/api/books', 'Book added', data(e.target));
+    }
+    function borrow(bookId) {
+        const memberId = staff() ? Number($('borrower').value) : user.memberId;
+        if (!memberId) return say('Enter the member number first.', true);
+        act('POST', '/api/loans', 'Book borrowed', {memberId, bookId});
+    }
+</script>
+</body>
+</html>
