@@ -1,0 +1,41 @@
+@startuml 08_activity_borrow
+title Activity Diagram - Borrow a book
+skinparam shadowing false
+start
+:Receive POST /api/loans with a valid token;
+if (Request valid? (@Valid)) then (no)
+  :400 Validation failed;
+  stop
+endif
+if (Staff, or memberId = token owner?) then (no)
+  :403 Forbidden;
+  stop
+endif
+:Ask member-service for the member;
+if (Member exists?) then (no)
+  :404 Member or book not found;
+  stop
+endif
+if (Member active?) then (no)
+  :409 Member is not active;
+  stop
+endif
+if (Active loans < 3?) then (no)
+  :409 Member already has 3 books;
+  stop
+endif
+if (Any unpaid fine?) then (yes)
+  :409 Member has unpaid fines;
+  stop
+endif
+:Save loan (dueDate = today + 14 days);
+:Ask book-service to take one copy;
+if (Book exists, active and has a copy?) then (no)
+  :Roll back the loan;
+  :404 / 409 The book is not available;
+  stop
+endif
+:availableCopies = availableCopies - 1;
+:201 Created (status BORROWED);
+stop
+@enduml

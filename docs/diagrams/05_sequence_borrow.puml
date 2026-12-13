@@ -1,0 +1,51 @@
+@startuml 05_sequence_borrow
+title Sequence - Borrow a book (POST /api/loans)
+skinparam shadowing false
+autonumber
+
+actor Member
+participant "API Gateway\n:8085" as GW
+participant "Eureka\n:8761" as EU
+participant "loan-service\n:8081" as LS
+participant "member-service" as MS
+participant "fine-service" as FS
+participant "book-service" as BS
+database "loan_db" as LDB
+database "book_db" as BDB
+
+Member -> GW : POST /api/loans\nAuthorization: Bearer <JWT>\n{memberId, bookId}
+GW -> EU : find "loan-service"
+EU --> GW : instance address
+GW -> LS : forward (lb://loan-service)
+LS -> LS : verify JWT signature and expiry
+LS -> LS : @PreAuthorize: staff OR memberId == token subject
+note right of LS : ExecutionTimeAspect (@Around) starts the timer
+
+LS -> MS : GET /api/members/{id}  (Feign, token role SERVICE)
+MS --> LS : {id, active}
+alt member not active
+  LS --> Member : 409 "Member is not active"
+end
+LS -> LDB : count loans of member with returnDate IS NULL
+alt 3 or more active loans
+  LS --> Member : 409 "Member already has 3 books"
+end
+LS -> FS : GET /api/fines/member/{id}  (Feign)
+FS --> LS : [{paid}]
+alt any fine unpaid
+  LS --> Member : 409 "Member has unpaid fines"
+end
+LS -> LDB : INSERT loan (dueDate = today + 14)
+LS -> BS : POST /api/books/{id}/borrow  (Feign)
+BS -> BDB : availableCopies - 1 (@Version lock)
+alt no copy available / book not found
+  BS --> LS : 409 / 404
+  LS -> LDB : ROLLBACK loan
+  LS --> Member : 409 "The book is not available" / 404
+else copy taken
+  BS --> LS : 204
+  LS --> GW : 201 LoanResponse (status BORROWED)
+  note right of LS : AuditAspect (@AfterReturning) logs\nAUDIT user=... action=borrow
+  GW --> Member : 201 Created
+end
+@enduml

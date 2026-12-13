@@ -1,0 +1,80 @@
+@startuml 02_erd
+title ERD - one database per service (PostgreSQL)
+hide circle
+skinparam linetype ortho
+skinparam shadowing false
+
+package "member_db (member-service)" {
+  entity "members" as members {
+    * id : BIGINT <<PK>>
+    --
+    * email : VARCHAR <<UNIQUE>>
+    * password : VARCHAR (BCrypt hash)
+    first_name : VARCHAR
+    last_name : VARCHAR
+    phone : VARCHAR
+    address : VARCHAR
+    role : VARCHAR (ADMIN | LIBRARIAN | MEMBER)
+    active : BOOLEAN
+    created_at : TIMESTAMP
+  }
+}
+
+package "book_db (book-service)" {
+  entity "books" as books {
+    * id : BIGINT <<PK>>
+    --
+    * isbn : VARCHAR <<UNIQUE>>
+    title : VARCHAR
+    author : VARCHAR
+    category : VARCHAR
+    total_copies : INT
+    available_copies : INT
+    published_year : INT
+    active : BOOLEAN
+    version : BIGINT (optimistic lock)
+    --
+    CHECK available_copies >= 0 AND\navailable_copies <= total_copies
+  }
+}
+
+package "loan_db (loan-service)" {
+  entity "loans" as loans {
+    * id : BIGINT <<PK>>
+    --
+    member_id : BIGINT <<logical FK>>
+    book_id : BIGINT <<logical FK>>
+    borrow_date : DATE
+    due_date : DATE
+    return_date : DATE (NULL = not returned)
+    --
+    CHECK due_date > borrow_date
+  }
+}
+
+package "fine_db (fine-service)" {
+  entity "fines" as fines {
+    * id : BIGINT <<PK>>
+    --
+    * loan_id : BIGINT <<UNIQUE, logical FK>>
+    member_id : BIGINT <<logical FK>>
+    amount : NUMERIC
+    issued_date : DATE
+    paid : BOOLEAN
+    --
+    CHECK amount > 0
+  }
+}
+
+members ||..o{ loans : "borrows\n(1 : 0..*)"
+books   ||..o{ loans : "is borrowed in\n(1 : 0..*)"
+loans   ||..o| fines : "may produce\n(1 : 0..1)"
+members ||..o{ fines : "owes\n(1 : 0..*)"
+
+note bottom of loans
+  Dotted lines = logical foreign keys.
+  Each service owns its own database, so
+  PostgreSQL cannot enforce them. They are
+  checked through Feign calls (loan-service).
+end note
+@enduml

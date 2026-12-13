@@ -1,0 +1,101 @@
+@startuml 03_class_domain
+title Class Diagram - Domain model (matches the @Entity classes)
+skinparam shadowing false
+skinparam classAttributeIconSize 0
+hide empty members
+
+package "member-service" {
+  enum Role {
+    ADMIN
+    LIBRARIAN
+    MEMBER
+  }
+  class Member {
+    - id : Long
+    - firstName : String
+    - lastName : String
+    - email : String
+    - phone : String
+    - address : String
+    - password : String
+    - role : Role
+    - active : boolean
+    - createdAt : LocalDateTime
+    + updateProfile(firstName, lastName, phone, address)
+    + deactivate()
+  }
+  Member --> "1" Role
+}
+
+package "book-service" {
+  class Book {
+    - id : Long
+    - title : String
+    - author : String
+    - isbn : String
+    - category : String
+    - totalCopies : int
+    - availableCopies : int
+    - publishedYear : int
+    - active : boolean
+    - version : Long
+    + update(title, author, isbn, category, total, year)
+    + borrowCopy()
+    + returnCopy()
+    + deactivate()
+  }
+}
+
+package "loan-service" {
+  enum LoanStatus {
+    BORROWED
+    RETURNED
+    OVERDUE
+  }
+  class Loan {
+    - id : Long
+    - memberId : Long
+    - bookId : Long
+    - borrowDate : LocalDate
+    - dueDate : LocalDate
+    - returnDate : LocalDate
+    + markReturned()
+    + getStatus() : LoanStatus
+  }
+  Loan ..> LoanStatus : <<derives>>
+}
+
+package "fine-service" {
+  class Fine {
+    - id : Long
+    - loanId : Long
+    - memberId : Long
+    - amount : BigDecimal
+    - issuedDate : LocalDate
+    - paid : boolean
+    + pay()
+  }
+}
+
+Member "1" -- "0..*" Loan : borrows (by memberId)
+Book "1" -- "0..*" Loan : is borrowed in (by bookId)
+Loan "1" -- "0..1" Fine : may produce (by loanId)
+Member "1" -- "0..*" Fine : owes (by memberId)
+
+note bottom of Loan
+  Relations between services are by id only (no JPA
+  @ManyToOne), because every service has its own database.
+end note
+
+note right of Member
+  OCL: uniqueEmail, deactivate pre/post
+end note
+note right of Book
+  OCL: validCopies, uniqueIsbn,
+  borrowCopy pre/post, deactivate pre
+end note
+note right of Fine
+  OCL: positiveAmount, oneFinePerLoan,
+  pay pre/post
+end note
+@enduml

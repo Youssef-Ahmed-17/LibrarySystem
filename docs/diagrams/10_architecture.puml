@@ -1,0 +1,45 @@
+@startuml 10_architecture
+title Architecture - services, gateway, Eureka, databases and Docker containers
+skinparam shadowing false
+skinparam componentStyle rectangle
+
+actor "Frontend /\nPostman" as Client
+
+node "Docker Compose network" {
+  component "api-gateway\nSpring Cloud Gateway\nhost 8085 : container 8085\n(+ simple frontend index.html)" as GW
+  component "eureka\nEureka Server\n8761 : 8761" as EU
+
+  component "member-service\nusers + login + JWT\nhost 8090 : container 8080" as MS
+  component "book-service\nbooks and copies\n8082 : 8082" as BS
+  component "loan-service\nloans + AOP + Feign\n8081 : 8081" as LS
+  component "fine-service\nfines\n8084 : 8084" as FS
+
+  database "postgres:16\nhost 5433 : container 5432\nmember_db | book_db | loan_db | fine_db" as PG
+}
+
+Client --> GW : HTTP (only entry point)
+GW --> MS : lb://member-service\n/api/auth/<U+002A><U+002A>, /api/members/<U+002A><U+002A>
+GW --> BS : lb://book-service\n/api/books/<U+002A><U+002A>
+GW --> LS : lb://loan-service\n/api/loans/<U+002A><U+002A>
+GW --> FS : lb://fine-service\n/api/fines/<U+002A><U+002A>
+
+LS ..> MS : Feign (name in Eureka)
+LS ..> BS : Feign
+LS ..> FS : Feign
+
+MS --> PG : member_db
+BS --> PG : book_db
+LS --> PG : loan_db
+FS --> PG : fine_db
+
+GW ..> EU : register + look up
+MS ..> EU : register
+BS ..> EU : register
+LS ..> EU : register
+FS ..> EU : register
+
+note bottom of GW
+  JWT (HS256, shared secret) is checked inside every service.
+  Roles: ADMIN, LIBRARIAN, MEMBER, SERVICE (service-to-service).
+end note
+@enduml

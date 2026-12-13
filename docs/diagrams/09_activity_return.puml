@@ -1,0 +1,25 @@
+@startuml 09_activity_return
+title Activity Diagram - Return a book and fine
+skinparam shadowing false
+start
+:Receive PATCH /api/loans/{id}/return (ADMIN or LIBRARIAN);
+if (Loan exists?) then (no)
+  :404 Loan not found;
+  stop
+endif
+if (Already returned?) then (yes)
+  :409 Book has already been returned;
+  stop
+endif
+:returnDate = today;
+:lateDays = today - dueDate;
+if (lateDays > 0?) then (yes)
+  :fine-service creates a fine\namount = 10 x lateDays;
+  if (Loan already has a fine?) then (yes)
+    :Ignore the 409;
+  endif
+endif
+:book-service: availableCopies + 1;
+:200 OK (status RETURNED);
+stop
+@enduml

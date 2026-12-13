@@ -1,0 +1,28 @@
+@startuml 07_sequence_login
+title Sequence - Login and calling a protected endpoint
+skinparam shadowing false
+autonumber
+
+actor Client
+participant "API Gateway\n:8085" as GW
+participant "member-service" as MS
+participant "book-service" as BS
+database "member_db" as MDB
+
+Client -> GW : POST /api/auth/login {email, password}
+GW -> MS : forward (lb://member-service)
+MS -> MDB : find member by email
+MS -> MS : active? BCrypt matches?
+alt wrong email / password / inactive
+  MS --> Client : 401 "Wrong email or password"
+else valid
+  MS -> MS : build JWT (sub = memberId, role, exp = +2h, HS256)
+  MS --> Client : 200 {token, memberId, role}
+end
+
+Client -> GW : GET /api/books\nAuthorization: Bearer <token>
+GW -> BS : forward (lb://book-service)
+BS -> BS : verify signature + expiry with the shared secret
+BS -> BS : role claim -> ROLE_MEMBER -> @PreAuthorize passes
+BS --> Client : 200 [books]
+@enduml

@@ -1,0 +1,92 @@
+@startuml 04_class_layers
+title Class Diagram - Layers of loan-service (other services use the same layers)
+skinparam shadowing false
+skinparam classAttributeIconSize 0
+hide empty members
+
+package "controller" {
+  class LoanController {
+    + borrow(LoanRequest) : LoanResponse
+    + returnBook(id) : LoanResponse
+    + getAll() : List<LoanResponse>
+    + getById(id) : LoanResponse
+    + getByMember(memberId) : List<LoanResponse>
+    + getByBook(bookId) : List<LoanResponse>
+  }
+}
+package "service" {
+  class LoanService {
+    - MAX_ACTIVE_LOANS = 3
+    + borrow(LoanRequest) : LoanResponse
+    + returnBook(id) : LoanResponse
+    + getAll() / getById() / getByMember() / getByBook()
+  }
+}
+package "repository" {
+  interface LoanRepository <<JpaRepository<Loan, Long>>> {
+    + findByMemberId(memberId)
+    + findByBookId(bookId)
+    + countByMemberIdAndReturnDateIsNull(memberId) : long
+  }
+}
+package "client (OpenFeign, by Eureka name)" {
+  interface MemberClient <<member-service>> {
+    + getMember(id) : MemberInfo
+  }
+  interface BookClient <<book-service>> {
+    + borrowCopy(id)
+    + returnCopy(id)
+  }
+  interface FineClient <<fine-service>> {
+    + getFines(memberId) : List<FineInfo>
+    + createFine(NewFine)
+  }
+}
+package "dto" {
+  class LoanRequest <<record>> {
+    memberId : Long
+    bookId : Long
+  }
+  class LoanResponse <<record>> {
+    id, memberId, bookId
+    borrowDate, dueDate, returnDate
+    status : LoanStatus
+  }
+}
+package "model" {
+  class Loan <<@Entity>>
+}
+package "aspect (Spring AOP)" {
+  class ExecutionTimeAspect <<@Aspect>> {
+    + measure(ProceedingJoinPoint) <<@Around>>
+  }
+  class AuditAspect <<@Aspect>> {
+    + success(JoinPoint, result) <<@AfterReturning>>
+    + failure(JoinPoint, error) <<@AfterThrowing>>
+  }
+}
+package "config" {
+  class SecurityConfig {
+    JWT resource server + @EnableMethodSecurity
+  }
+  class FeignConfig {
+    adds a 60-second token with role SERVICE
+  }
+  class GlobalExceptionHandler <<@RestControllerAdvice>>
+}
+
+LoanController --> LoanService
+LoanController ..> LoanRequest
+LoanController ..> LoanResponse
+LoanService --> LoanRepository
+LoanService --> MemberClient
+LoanService --> BookClient
+LoanService --> FineClient
+LoanRepository ..> Loan
+LoanResponse ..> Loan
+ExecutionTimeAspect ..> LoanService : around every method
+AuditAspect ..> LoanService : borrow, returnBook
+FeignConfig ..> MemberClient
+FeignConfig ..> BookClient
+FeignConfig ..> FineClient
+@enduml

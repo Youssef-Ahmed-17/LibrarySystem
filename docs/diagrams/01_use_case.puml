@@ -1,0 +1,71 @@
+@startuml 01_use_case
+title Use Case Diagram - Library System
+left to right direction
+skinparam shadowing false
+skinparam packageStyle rectangle
+skinparam actorStyle awesome
+
+actor "Guest" as Guest
+actor "Member" as Member
+actor "Staff\n(abstract)" as Staff
+actor "Librarian" as Librarian
+actor "Admin" as Admin
+Librarian -|> Staff
+Admin -|> Staff
+
+rectangle "Library System (through API Gateway)" {
+  usecase "UC-01 Register" as Register
+  usecase "UC-02 Login" as Login
+
+  usecase "UC-03 View / update my profile" as MyProfile
+  usecase "UC-04 Browse books" as Browse
+  usecase "UC-05 Borrow a book" as Borrow
+  usecase "UC-06 View my loans" as MyLoans
+  usecase "UC-07 View my fines" as MyFines
+
+  usecase "UC-08 Add / update / deactivate book" as ManageBooks
+  usecase "UC-09 List / view / update members" as ManageMembers
+  usecase "UC-10 Return a book" as Return
+  usecase "UC-11 View all loans (by member / by book)" as AllLoans
+  usecase "UC-12 View fines" as AllFines
+  usecase "UC-13 Pay a fine" as PayFine
+  usecase "UC-14 Create a fine" as CreateFine
+  usecase "UC-15 Deactivate a member" as DeactivateMember
+
+  usecase "Check member is active" as CheckActive
+  usecase "Check max 3 active loans" as CheckMax
+  usecase "Check no unpaid fines" as CheckFines
+  usecase "Take one copy of the book" as TakeCopy
+  usecase "Put the copy back" as PutBack
+  usecase "Create late fine (10 per day)" as LateFine
+}
+
+Guest --> Register
+Guest --> Login
+Member --> Login
+Staff --> Login
+
+Member --> MyProfile
+Member --> Browse
+Member --> Borrow : only for himself
+Member --> MyLoans
+Member --> MyFines
+
+Staff --> Browse
+Staff --> Borrow : for any member
+Staff --> ManageBooks
+Staff --> ManageMembers
+Staff --> Return
+Staff --> AllLoans
+Staff --> AllFines
+Staff --> PayFine
+Staff --> CreateFine
+Admin --> DeactivateMember
+
+Borrow ..> CheckActive : <<include>>
+Borrow ..> CheckMax : <<include>>
+Borrow ..> CheckFines : <<include>>
+Borrow ..> TakeCopy : <<include>>
+Return ..> PutBack : <<include>>
+LateFine ..> Return : <<extend>>\n[returned after due date]
+@enduml

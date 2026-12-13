@@ -1,0 +1,41 @@
+@startuml 06_sequence_return_late
+title Sequence - Return a book after the due date (PATCH /api/loans/{id}/return)
+skinparam shadowing false
+autonumber
+
+actor Librarian
+participant "API Gateway\n:8085" as GW
+participant "loan-service" as LS
+participant "fine-service" as FS
+participant "book-service" as BS
+database "loan_db" as LDB
+database "fine_db" as FDB
+database "book_db" as BDB
+
+Librarian -> GW : PATCH /api/loans/{id}/return\nBearer <JWT> (ADMIN or LIBRARIAN)
+GW -> LS : forward (lb://loan-service)
+LS -> LDB : find loan
+alt loan not found
+  LS --> Librarian : 404 "Loan not found"
+end
+alt returnDate already set
+  LS --> Librarian : 409 "Book has already been returned"
+end
+LS -> LS : markReturned()  (returnDate = today)
+LS -> LS : lateDays = today - dueDate
+opt lateDays > 0
+  LS -> FS : POST /api/fines {loanId, memberId, overdueDays}
+  FS -> FDB : INSERT fine (amount = 10 x days, paid = false)
+  alt this loan already has a fine
+    FS --> LS : 409 (ignored by loan-service)
+  else created
+    FS --> LS : 201
+  end
+end
+LS -> BS : POST /api/books/{id}/return
+BS -> BDB : availableCopies + 1
+BS --> LS : 204
+LS -> LDB : UPDATE loan (commit)
+LS --> GW : 200 LoanResponse (status RETURNED)
+GW --> Librarian : 200 OK
+@enduml
