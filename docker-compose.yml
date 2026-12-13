@@ -1,0 +1,65 @@
+x-env: &env
+  DB_HOST: postgres
+  DB_PORT: 5432
+  EUREKA_URL: http://eureka:8761/eureka/
+x-deps: &deps
+  postgres:
+    condition: service_healthy
+  eureka:
+    condition: service_started
+
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: library
+      POSTGRES_PASSWORD: library123
+    ports: ["5433:5432"]
+    volumes:
+      - ./init-db.sql:/docker-entrypoint-initdb.d/init-db.sql
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "library"]
+      interval: 5s
+      retries: 20
+
+  eureka:
+    build: ./eureka-service
+    ports: ["8761:8761"]
+
+  member-service:
+    build: ./member-service
+    ports: ["8090:8080"]
+    environment: *env
+    depends_on: *deps
+    restart: on-failure
+
+  loan-service:
+    build: ./loan-service
+    ports: ["8081:8081"]
+    environment: *env
+    depends_on: *deps
+    restart: on-failure
+
+  book-service:
+    build: ./book-service
+    ports: ["8082:8082"]
+    environment: *env
+    depends_on: *deps
+    restart: on-failure
+
+  fine-service:
+    build: ./fines-service
+    ports: ["8084:8084"]
+    environment: *env
+    depends_on: *deps
+    restart: on-failure
+
+  api-gateway:
+    build: ./api-gateway
+    ports: ["8085:8085"]
+    environment: *env
+    depends_on: [eureka]
+
+volumes:
+  db-data:

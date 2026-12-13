@@ -1,0 +1,4 @@
+CREATE DATABASE member_db;
+CREATE DATABASE book_db;
+CREATE DATABASE loan_db;
+CREATE DATABASE fine_db;
